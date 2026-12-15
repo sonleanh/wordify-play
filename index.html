@@ -80,9 +80,9 @@
       var playButton = document.getElementById("play");
       var rememberBox = document.getElementById("remember");
 
-      // The widest the game may be for its height: a phone's own shape up to 3:4 (touch screens), else 9:16.
+      // The widest the game may be for its height: a phone's own shape up to 3:4 (touch screens), else the master 1080 x 2340.
       var isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-      var widest = isTouch ? 3 / 4 : 9 / 16;
+      var widest = isTouch ? 3 / 4 : 1080 / 2340;
       function fit() {
         var height = window.innerHeight;
         var width = Math.min(window.innerWidth, Math.floor(height * widest));
