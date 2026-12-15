@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Wordify</title>
+    <meta name="claude:search" content="A test page for a word-guessing game, locked behind a password. The player types the password, then the game loads and plays in a portrait column in the browser. Progress is kept on the device between visits.">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+    <meta name="generator" content="wordify-claude-page">
+    <!-- Wordify's web test version behind a password (made by pack.mjs from the WordifyPortrait build). The game's files
+         are AES-256-GCM encrypted; the password unlocks them in the browser and nothing readable is served without it. -->
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #202020; }
+      body { touch-action: none; -webkit-user-select: none; user-select: none;
+             font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif; }
+      #stage { position: absolute; top: 0; left: 50%; transform: translateX(-50%); background: #e5e5e5; overflow: hidden; }
+      #unity-canvas { display: block; width: 100%; height: 100%; outline: none; background: #e5e5e5; }
+      .cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+               padding: 24px; box-sizing: border-box; background: #e5e5e5; }
+      .tiles { display: flex; gap: 2.2%; width: 86%; max-width: 420px; margin-bottom: 28px; }
+      .tiles span { flex: 1 1 0; min-width: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 12%;
+                    background: #54a676; color: #fff; font-weight: 800; font-size: min(34px, calc(var(--stage-width, 360px) * 0.07));
+                    box-shadow: 0 3px 0 #3f8a5e; }
+      .card { width: 86%; max-width: 420px; background: #fff; border-radius: 18px; padding: 22px 20px 18px; box-sizing: border-box;
+              box-shadow: 0 4px 0 #cfcfcf; text-align: center; color: #3a3a3a; }
+      .card h1 { margin: 0 0 6px; font-size: 20px; font-weight: 800; }
+      .card p { margin: 0 0 16px; font-size: 15px; color: #6a6a6a; line-height: 1.35; }
+      #password { width: 100%; box-sizing: border-box; padding: 13px 14px; font-size: 18px; border: 2px solid #cfcfcf; border-radius: 12px;
+                  outline: none; text-align: center; color: #333; background: #fafafa; -webkit-user-select: text; user-select: text; }
+      #password:focus { border-color: #54a676; background: #fff; }
+      #password.wrong { border-color: #d24b4b; animation: shake 0.3s; }
+      @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+      #message { min-height: 20px; margin: 10px 0 4px; font-size: 15px; font-weight: 700; color: #d24b4b; }
+      #message.busy { color: #6a6a6a; font-weight: 600; }
+      .remember { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px 0 14px; font-size: 14px; color: #6a6a6a; }
+      .remember input { width: 18px; height: 18px; accent-color: #54a676; }
+      #play { width: 100%; padding: 15px; font-size: 19px; font-weight: 800; letter-spacing: 0.5px; color: #fff; background: #4a4a4a;
+              border: none; border-radius: 14px; box-shadow: 0 4px 0 #2f2f2f; cursor: pointer; font-family: inherit; }
+      #play:active { transform: translateY(2px); box-shadow: 0 2px 0 #2f2f2f; }
+      #play:disabled { background: #9a9a9a; box-shadow: 0 4px 0 #7d7d7d; cursor: default; }
+      #loading .label { font-size: 16px; font-weight: 700; color: #555; }
+      #bar { width: 60%; max-width: 280px; height: 10px; margin-top: 12px; border-radius: 5px; background: #c8c8c8; overflow: hidden; }
+      #fill { width: 0; height: 100%; background: #54a676; transition: width 0.15s; }
+      #step { margin-top: 10px; font-size: 13px; color: #777; min-height: 16px; }
+      #warning { position: absolute; top: 0; left: 0; right: 0; z-index: 5; font: 14px sans-serif; color: #fff; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="unity-canvas" tabindex="-1"></canvas>
+      <div id="loading" class="cover" hidden>
+        <div class="label">Loading Wordify</div>
+        <div id="bar"><div id="fill"></div></div>
+        <div id="step"></div>
+      </div>
+      <form id="lock" class="cover" autocomplete="off">
+        <div class="tiles"><span>W</span><span>O</span><span>R</span><span>D</span><span>I</span><span>F</span><span>Y</span></div>
+        <div class="card">
+          <h1>Test version</h1>
+          <p>Type the password to play.</p>
+          <input id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+          <div id="message" role="status"></div>
+          <label class="remember"><input id="remember" type="checkbox"> Remember on this device</label>
+          <button id="play" type="submit">PLAY</button>
+        </div>
+      </form>
+    </div>
+    <div id="warning"></div>
+    <script type="application/json" id="lock-data">{"version":1,"salt":"eFzjQlK3edWJvOxIK7TCxA==","iterations":300000,"check":{"iv":"HpzRvsmd+93QmOn+","data":"QCI1r8oH5EivtMjBhiEI335y4QMWaSvzWdRnCY25Waw=","text":"wordify-unlocked"},"files":[{"role":"data","name":"game-data.txt","iv":"LHdTIesnAoLLbO9K","size":12477032,"type":"application/octet-stream"},{"role":"code","name":"game-code.txt","iv":"TfmLogXyB5HqZglo","size":20560336,"type":"application/wasm"},{"role":"framework","name":"game-framework.txt","iv":"eKiNNdVughBJ0X78","size":124628,"type":"application/javascript"}],"loader":"Wordify-web-1215.loader.js","companyName":"Chill Guyz","productName":"Wordify","productVersion":"1.0.0"}</script>
+    <script>
+      "use strict";
+      var LOCK = JSON.parse(document.getElementById("lock-data").textContent);
+      var KEY_STORE = "wordify-page-key-v1";
+      var stage = document.getElementById("stage");
+      var canvas = document.getElementById("unity-canvas");
+      var lockForm = document.getElementById("lock");
+      var loading = document.getElementById("loading");
+      var passwordField = document.getElementById("password");
+      var message = document.getElementById("message");
+      var playButton = document.getElementById("play");
+      var rememberBox = document.getElementById("remember");
+
+      // The widest the game may be for its height: a phone's own shape up to 3:4 (touch screens), else 9:16.
+      var isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      var widest = isTouch ? 3 / 4 : 9 / 16;
+      function fit() {
+        var height = window.innerHeight;
+        var width = Math.min(window.innerWidth, Math.floor(height * widest));
+        stage.style.width = width + "px";
+        stage.style.setProperty("--stage-width", width + "px");
+        stage.style.height = height + "px";
+      }
+      window.addEventListener("resize", fit);
+      fit();
+
+      function showBanner(text, type) {
+        var warning = document.getElementById("warning");
+        var line = document.createElement("div");
+        line.textContent = text;
+        line.style.padding = "10px";
+        line.style.background = type == "error" ? "#d33" : "#b8860b";
+        warning.appendChild(line);
+        if (type != "error") {
+          setTimeout(function () { warning.removeChild(line); }, 5000);
+        }
+      }
+
+      function fromBase64(text) {
+        var binary = atob(text);
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+      }
+
+      // Base64 held as bytes (a fetched .txt) to bytes, without one huge string.
+      var B64 = new Int16Array(256).fill(-1);
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".split("").forEach(function (c, i) { B64[c.charCodeAt(0)] = i; });
+      function decodeBase64Bytes(input) {
+        var out = new Uint8Array(Math.floor(input.length * 3 / 4) + 3);
+        var o = 0, acc = 0, bits = 0;
+        for (var i = 0; i < input.length; i++) {
+          var v = B64[input[i]];
+          if (v < 0) continue;
+          acc = (acc << 6) | v;
+          bits += 6;
+          if (bits >= 8) {
+            bits -= 8;
+            out[o++] = (acc >> bits) & 0xff;
+          }
+        }
+        return out.subarray(0, o);
+      }
+
+      function deriveKey(password, extractable) {
+        return crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"])
+          .then(function (base) {
+            return crypto.subtle.deriveKey(
+              { name: "PBKDF2", salt: fromBase64(LOCK.salt), iterations: LOCK.iterations, hash: "SHA-256" },
+              base, { name: "AES-GCM", length: 256 }, extractable, ["decrypt"]);
+          });
+      }
+
+      // The short check token: a wrong password fails here at once.
+      function isRightKey(key) {
+        return crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(LOCK.check.iv) }, key, fromBase64(LOCK.check.data))
+          .then(function (plain) { return new TextDecoder().decode(plain) === LOCK.check.text; })
+          .catch(function () { return false; });
+      }
+
+      function storage() {
+        try { return window.localStorage; } catch (e) { return null; }
+      }
+
+      // Remember on this device: the derived key only, never the password, tied to this lock's salt.
+      function rememberKey(key) {
+        return crypto.subtle.exportKey("raw", key).then(function (raw) {
+          var bytes = new Uint8Array(raw), text = "";
+          for (var i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+          var store = storage();
+          if (store) store.setItem(KEY_STORE, JSON.stringify({ salt: LOCK.salt, key: btoa(text) }));
+        }).catch(function () {});
+      }
+
+      function rememberedKey() {
+        var store = storage();
+        var saved = null;
+        try { saved = store && JSON.parse(store.getItem(KEY_STORE) || "null"); } catch (e) {}
+        if (!saved || saved.salt !== LOCK.salt) return Promise.resolve(null);
+        return crypto.subtle.importKey("raw", fromBase64(saved.key), { name: "AES-GCM" }, false, ["decrypt"])
+          .then(function (key) { return isRightKey(key).then(function (ok) { return ok ? key : null; }); })
+          .catch(function () { return null; });
+      }
+
+      function forgetKey() {
+        var store = storage();
+        if (store) store.removeItem(KEY_STORE);
+      }
+
+      var totalBytes = LOCK.files.reduce(function (sum, f) { return sum + f.size; }, 0);
+      var receivedBytes = 0;
+      function setProgress(fraction, step) {
+        document.getElementById("fill").style.width = Math.round(Math.min(1, fraction) * 100) + "%";
+        if (step !== undefined) document.getElementById("step").textContent = step;
+      }
+
+      function megabytes(bytes) { return (bytes / 1048576).toFixed(1); }
+
+      // One file: download its .txt with progress, decode, decrypt, ungzip, and hand back a blob: URL.
+      function unlockFile(file, key) {
+        return fetch(file.name).then(function (response) {
+          if (!response.ok) throw new Error(file.name + " answered " + response.status);
+          var reader = response.body.getReader();
+          var buffer = new Uint8Array(file.size);
+          var offset = 0;
+          function pump() {
+            return reader.read().then(function (chunk) {
+              if (chunk.done) return buffer.subarray(0, offset);
+              if (offset + chunk.value.length > buffer.length) {
+                var bigger = new Uint8Array(Math.max(buffer.length * 2, offset + chunk.value.length));
+                bigger.set(buffer.subarray(0, offset));
+                buffer = bigger;
+              }
+              buffer.set(chunk.value, offset);
+              offset += chunk.value.length;
+              receivedBytes += chunk.value.length;
+              setProgress(0.85 * receivedBytes / totalBytes,
+                "Downloading " + megabytes(receivedBytes) + " of " + megabytes(totalBytes) + " MB");
+              return pump();
+            });
+          }
+          return pump();
+        }).then(function (text) {
+          var sealed = decodeBase64Bytes(text);
+          text = null;
+          return crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(file.iv) }, key, sealed);
+        }).then(function (gzipped) {
+          var stream = new Blob([gzipped]).stream().pipeThrough(new DecompressionStream("gzip"));
+          return new Response(stream).blob();
+        }).then(function (plain) {
+          return URL.createObjectURL(new Blob([plain], { type: file.type }));
+        });
+      }
+
+      function startGame(key) {
+        lockForm.hidden = true;
+        loading.hidden = false;
+        setProgress(0, "Downloading");
+        var urls = {};
+        var chain = Promise.resolve();
+        LOCK.files.forEach(function (file) {
+          chain = chain.then(function () {
+            return unlockFile(file, key).then(function (url) { urls[file.role] = url; });
+          });
+        });
+        chain.then(function () {
+          setProgress(0.85, "Starting");
+          return new Promise(function (resolve, reject) {
+            var script = document.createElement("script");
+            script.src = LOCK.loader;
+            script.onload = resolve;
+            script.onerror = function () { reject(new Error("the loader did not load")); };
+            document.body.appendChild(script);
+          });
+        }).then(function () {
+          return createUnityInstance(canvas, {
+            arguments: [],
+            dataUrl: urls.data,
+            frameworkUrl: urls.framework,
+            codeUrl: urls.code,
+            streamingAssetsUrl: "StreamingAssets",
+            companyName: LOCK.companyName,
+            productName: LOCK.productName,
+            productVersion: LOCK.productVersion,
+            showBanner: showBanner,
+            // Every save (the profile, PlayerPrefs) reaches the browser's storage at once, so a reload keeps progress.
+            autoSyncPersistentDataPath: true,
+            // Sharp on a phone without drawing three times its pixels.
+            devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+          }, function (progress) {
+            setProgress(0.85 + 0.15 * progress);
+          });
+        }).then(function () {
+          loading.remove();
+          canvas.focus();
+          Object.keys(urls).forEach(function (role) { URL.revokeObjectURL(urls[role]); });
+        }).catch(function (error) {
+          console.error(error);
+          showBanner("Wordify could not load. Check the connection and reload the page.", "error");
+        });
+      }
+
+      lockForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var password = passwordField.value;
+        if (!password) {
+          passwordField.focus();
+          return;
+        }
+
+        playButton.disabled = true;
+        passwordField.classList.remove("wrong");
+        message.className = "busy";
+        message.textContent = "Checking…";
+        var remember = rememberBox.checked;
+        deriveKey(password, remember).then(function (key) {
+          return isRightKey(key).then(function (ok) {
+            if (!ok) {
+              playButton.disabled = false;
+              message.className = "";
+              message.textContent = "Wrong password. Try again.";
+              void passwordField.offsetWidth;
+              passwordField.classList.add("wrong");
+              passwordField.select();
+              return;
+            }
+
+            passwordField.value = "";
+            message.textContent = "";
+            (remember ? rememberKey(key) : Promise.resolve(forgetKey())).then(function () { startGame(key); });
+          });
+        }).catch(function (error) {
+          console.error(error);
+          playButton.disabled = false;
+          message.className = "";
+          message.textContent = "This browser cannot open the page.";
+        });
+      });
+
+      if (!window.crypto || !crypto.subtle || typeof DecompressionStream === "undefined") {
+        message.textContent = "This browser is too old to play. Please update it.";
+        playButton.disabled = true;
+      } else {
+        rememberedKey().then(function (key) {
+          if (key) {
+            startGame(key);
+          } else {
+            forgetKey();
+            passwordField.focus();
+          }
+        });
+      }
+    </script>
+  </body>
+</html>
