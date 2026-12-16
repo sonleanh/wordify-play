@@ -3,17 +3,15 @@
   <head>
     <meta charset="utf-8">
     <title>Wordify</title>
-    <meta name="claude:search" content="A test page for a word-guessing game, locked behind a password. The player types the password, then the game loads and plays in a portrait column in the browser. Progress is kept on the device between visits.">
+    <meta name="claude:search" content="A test page for a word-guessing game, locked behind a password. The player types the password, then the game loads and plays in a phone-shaped frame, with test controls beside it on a wide screen. Progress is kept on the device between visits.">
     <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
     <meta name="generator" content="wordify-claude-page">
     <!-- Wordify's web test version behind a password (made by pack.mjs from the WordifyPortrait build). The game's files
-         are AES-256-GCM encrypted; the password unlocks them in the browser and nothing readable is served without it. -->
+         are AES-256-GCM encrypted; the password unlocks them in the browser and nothing readable is served without it.
+         The frame, the studio panels and the sizing are the template's own studio.js and studio.css, copied from the build. -->
+    <link rel="stylesheet" href="studio.css">
     <style>
-      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #202020; }
-      body { touch-action: none; -webkit-user-select: none; user-select: none;
-             font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif; }
-      #stage { position: absolute; top: 0; left: 50%; transform: translateX(-50%); background: #e5e5e5; overflow: hidden; }
-      #unity-canvas { display: block; width: 100%; height: 100%; outline: none; background: #e5e5e5; }
+      body { font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif; }
       .cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                padding: 24px; box-sizing: border-box; background: #e5e5e5; }
       .tiles { display: flex; gap: 2.2%; width: 86%; max-width: 420px; margin-bottom: 28px; }
@@ -41,11 +39,11 @@
       #bar { width: 60%; max-width: 280px; height: 10px; margin-top: 12px; border-radius: 5px; background: #c8c8c8; overflow: hidden; }
       #fill { width: 0; height: 100%; background: #54a676; transition: width 0.15s; }
       #step { margin-top: 10px; font-size: 13px; color: #777; min-height: 16px; }
-      #warning { position: absolute; top: 0; left: 0; right: 0; z-index: 5; font: 14px sans-serif; color: #fff; }
       [hidden] { display: none !important; }
     </style>
   </head>
   <body>
+    <div id="frame">
     <div id="stage">
       <canvas id="unity-canvas" tabindex="-1"></canvas>
       <div id="loading" class="cover" hidden>
@@ -65,8 +63,10 @@
         </div>
       </form>
     </div>
+    </div>
     <div id="warning"></div>
-    <script type="application/json" id="lock-data">{"version":1,"salt":"eFzjQlK3edWJvOxIK7TCxA==","iterations":300000,"check":{"iv":"HpzRvsmd+93QmOn+","data":"QCI1r8oH5EivtMjBhiEI335y4QMWaSvzWdRnCY25Waw=","text":"wordify-unlocked"},"files":[{"role":"data","name":"game-data.txt","iv":"LHdTIesnAoLLbO9K","size":12477032,"type":"application/octet-stream"},{"role":"code","name":"game-code.txt","iv":"TfmLogXyB5HqZglo","size":20560336,"type":"application/wasm"},{"role":"framework","name":"game-framework.txt","iv":"eKiNNdVughBJ0X78","size":124628,"type":"application/javascript"}],"loader":"Wordify-web-1215.loader.js","companyName":"Chill Guyz","productName":"Wordify","productVersion":"1.0.0"}</script>
+    <script src="studio.js"></script>
+    <script type="application/json" id="lock-data">{"version":1,"salt":"Wg2+rxAe+MbGI6EEamMu8A==","iterations":300000,"check":{"iv":"G2xcZIEJ+/UsJeH9","data":"acYFlAOPvDLHvJjqRg/NPCc93oYIG7Er+C7ilolmCCI=","text":"wordify-unlocked"},"files":[{"role":"data","name":"game-data.txt","iv":"Q7P0PGwj1ST/9108","size":12483048,"type":"application/octet-stream"},{"role":"code","name":"game-code.txt","iv":"jtfx5RuZ4Q0y2bLX","size":20571980,"type":"application/wasm"},{"role":"framework","name":"game-framework.txt","iv":"aTghNZMz3AITIJ6e","size":124716,"type":"application/javascript"}],"loader":"Wordify-web-1216.loader.js","companyName":"Chill Guyz","productName":"Wordify","productVersion":"1.0.0"}</script>
     <script>
       "use strict";
       var LOCK = JSON.parse(document.getElementById("lock-data").textContent);
@@ -80,18 +80,8 @@
       var playButton = document.getElementById("play");
       var rememberBox = document.getElementById("remember");
 
-      // The widest the game may be for its height: a phone's own shape up to 3:4 (touch screens), else the master 1080 x 2340.
-      var isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-      var widest = isTouch ? 3 / 4 : 1080 / 2340;
-      function fit() {
-        var height = window.innerHeight;
-        var width = Math.min(window.innerWidth, Math.floor(height * widest));
-        stage.style.width = width + "px";
-        stage.style.setProperty("--stage-width", width + "px");
-        stage.style.height = height + "px";
-      }
-      window.addEventListener("resize", fit);
-      fit();
+      // Sized by the studio: the game fills a phone's screen, or stands in a phone frame beside the panels on a wide one.
+      WordifyStudio.setup(document.getElementById("frame"), stage);
 
       function showBanner(text, type) {
         var warning = document.getElementById("warning");
@@ -259,9 +249,10 @@
           }, function (progress) {
             setProgress(0.85 + 0.15 * progress);
           });
-        }).then(function () {
+        }).then(function (unityInstance) {
           loading.remove();
           canvas.focus();
+          WordifyStudio.attach(unityInstance);
           Object.keys(urls).forEach(function (role) { URL.revokeObjectURL(urls[role]); });
         }).catch(function (error) {
           console.error(error);
