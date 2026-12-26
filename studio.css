@@ -58,16 +58,17 @@ body.studio .studio-board { display: block; }
 
 .studio-board .status { display: flex; flex-wrap: wrap; gap: 6px 14px; color: #64717f; font-size: 13px; }
 .studio-board .status b { color: #17202a; }
-.studio-board .cheat-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.studio-board .cheat-button { align-items: flex-start; display: grid; gap: 4px; justify-content: stretch; min-height: 68px; text-align: left;
-  padding: 10px 12px; }
-.studio-board .cheat-button strong { font-size: 15px; }
-.studio-board .cheat-button span { color: #d7f3f0; font-size: 12px; }
-.studio-board .danger.cheat-button span { color: #fde2df; }
+/* Cards: the name only, the same height across a grid's rows; a long name wraps clear of the "!". */
+.studio-board .cheat-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+.studio-board .cheat-card { position: relative; display: grid; min-width: 0; }
+.studio-board .cheat-button { align-items: center; display: flex; justify-content: flex-start; min-height: 50px; width: 100%;
+  text-align: left; padding: 8px 12px; }
+.studio-board .cheat-card.has-info .cheat-button { padding-right: 42px; }
+.studio-board .cheat-button strong { font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
 .studio-board .toggle-row { align-items: center; border: 1px solid #d9e1e8; border-radius: 8px; display: flex; gap: 12px;
-  justify-content: space-between; padding: 14px; cursor: pointer; }
-.studio-board .toggle-row strong { display: block; font-size: 16px; color: #17202a; }
-.studio-board .toggle-row span span { color: #64717f; display: block; font-size: 13px; margin-top: 4px; font-weight: 400; }
+  justify-content: space-between; padding: 12px 14px; cursor: pointer; min-height: 50px; }
+.studio-board .cheat-card.has-info .toggle-row { padding-right: 46px; }
+.studio-board .toggle-row strong { display: block; font-size: 15px; color: #17202a; overflow-wrap: anywhere; }
 .studio-board .toggle-row input { flex: 0 0 28px; height: 28px; width: 28px; margin: 0; accent-color: #006d77; }
 .studio-board .level-control { align-items: end; display: grid; gap: 10px; grid-template-columns: 1fr auto; }
 .studio-board .field { display: grid; gap: 6px; color: #64717f; font-size: 13px; font-weight: 700; }
@@ -78,6 +79,22 @@ body.studio .studio-board { display: block; }
 .studio-board .studio-confirm.shown { display: grid; gap: 10px; }
 .studio-board .confirm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .studio-board .board-close { display: none; }
+
+/* The "!": a small round button at the card's right, centred; it works while the card is disabled. */
+.studio-board .info { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 24px; height: 24px; padding: 0; border-radius: 50%; align-items: center; justify-content: center;
+  font: 700 14px/1 Arial, Helvetica, sans-serif; background: rgba(255, 255, 255, 0.16); border: 1.5px solid rgba(255, 255, 255, 0.85);
+  color: #fff; cursor: help; touch-action: manipulation; }
+.studio-board .info:hover, .studio-board .info[aria-describedby] { background: #fff; color: #006d77; }
+.studio-board .danger + .info:hover, .studio-board .danger + .info[aria-describedby] { color: #b42318; }
+.studio-board .toggle-row + .info { background: #fff; border-color: #8a96a3; color: #64717f; }
+.studio-board .toggle-row + .info:hover, .studio-board .toggle-row + .info[aria-describedby] { background: #006d77; border-color: #006d77; color: #fff; }
+.studio-board .info:focus-visible { outline: 2px solid #17202a; outline-offset: 2px; }
+/* Its bubble: over everything, inside the window, never in a tap's way. */
+.studio-tip { position: fixed; left: 0; top: 0; z-index: 60; display: none; box-sizing: border-box;
+  max-width: min(260px, calc(100vw - 16px)); padding: 8px 11px; border-radius: 6px; background: #17202a; color: #fff;
+  font: 13px/1.4 Arial, Helvetica, sans-serif; box-shadow: 0 6px 18px rgba(23, 32, 42, 0.28); pointer-events: none; }
+.studio-tip.shown { display: block; }
 
 /* ---- Over the game: a phone or a narrow window, after three taps on the game's top-left corner ----------------------- */
 body.board-open .studio-board { display: block; position: fixed; inset: 0; z-index: 30; overflow-y: auto; background: #f4f6f8;

@@ -18,8 +18,12 @@
   var GAME_KEYS = { Backspace: 1, Space: 1, Enter: 1, NumpadEnter: 1, Quote: 1, Slash: 1, ArrowUp: 1, ArrowDown: 1,
                     ArrowLeft: 1, ArrowRight: 1, PageUp: 1, PageDown: 1, Home: 1, End: 1 };
 
+  // Keys a focused page control acts on itself.
+  var PAGE_KEYS = { Enter: 1, " ": 1, Tab: 1 };
+
   var frame, stage, board, instance, state = { ready: false }, wasReady = false, nextId = 0, pending = {}, toastTimer = 0;
   var controls = [], checks = {}, statusLines = [], answerLines = [];
+  var tip, tipFor = null, tipMode = null, pressingInfo = null;
 
   // ---- The layout -----------------------------------------------------------------------------------------------------
 
@@ -68,6 +72,7 @@
 
   // The board over the game (a phone, a narrow window): opened by the game's three taps, closed by Close.
   function setOverlay(isOpen) {
+    if (!isOpen) hideTip();
     document.body.classList.toggle("board-open", isOpen && !document.body.classList.contains("studio"));
   }
 
@@ -173,18 +178,101 @@
     return made;
   }
 
-  // A teal button: a bold title, a small line under it.
+  // A teal card: its name, and a "!" at its right that tells what it does.
   function cheat(title, line, cmd, value, className) {
     var made = element("button", "primary cheat-button" + (className ? " " + className : ""));
     made.type = "button";
     made.disabled = true;
     made.appendChild(element("strong", "", title));
-    if (line) made.appendChild(element("span", "", line));
     made.addEventListener("click", function () {
       send(cmd, typeof value === "function" ? value() : value, made);
     });
     controls.push(made);
+    return card(made, title, line);
+  }
+
+  // The card around a control: the control, and beside it (never inside: a disabled button takes no taps, and a button
+  // may not hold another) the "!" that shows the description. No description, no "!".
+  function card(control, title, line) {
+    var made = element("div", "cheat-card");
+    made.appendChild(control);
+    if (line) {
+      made.classList.add("has-info");
+      made.appendChild(info(title, line));
+    }
     return made;
+  }
+
+  // ---- The "!" and its bubble ---------------------------------------------------------------------------------------
+
+  // Hover or keyboard focus shows the bubble while it lasts; a tap or click keeps it until a tap elsewhere, a second tap,
+  // Escape or a scroll. The "!" never presses its card: it is a button of its own, always enabled.
+  function info(title, line) {
+    var made = element("button", "info", "!");
+    made.type = "button";
+    made.setAttribute("aria-label", "About " + title);
+    made.dataset.tip = line;
+    made.addEventListener("pointerenter", function (event) {
+      if (event.pointerType === "mouse" && tipFor !== made) showTip(made, "hover");
+    });
+    made.addEventListener("pointerleave", function (event) {
+      if (event.pointerType === "mouse" && tipFor === made && tipMode === "hover") hideTip();
+    });
+    made.addEventListener("pointerdown", function () { pressingInfo = made; });
+    // Cleared once the press is over: after its click, or with none (dragged off, cancelled).
+    ["pointerup", "pointercancel"].forEach(function (type) {
+      made.addEventListener(type, function () { setTimeout(function () { if (pressingInfo === made) pressingInfo = null; }, 0); });
+    });
+    // A tap focuses it too (on some browsers): only a focus from the keyboard shows the bubble by itself.
+    made.addEventListener("focus", function () {
+      if (pressingInfo !== made && tipFor !== made) showTip(made, "focus");
+    });
+    made.addEventListener("blur", function () {
+      if (tipFor === made && tipMode === "focus") hideTip();
+    });
+    made.addEventListener("click", function () {
+      pressingInfo = null;
+      if (tipFor === made && tipMode === "pinned") hideTip();
+      else showTip(made, "pinned");
+    });
+    return made;
+  }
+
+  function showTip(button, mode) {
+    if (tipFor && tipFor !== button) tipFor.removeAttribute("aria-describedby");
+    tipFor = button;
+    tipMode = mode;
+    tip.textContent = button.dataset.tip;
+    tip.classList.add("shown");
+    button.setAttribute("aria-describedby", tip.id);
+    placeTip();
+  }
+
+  function hideTip() {
+    if (!tipFor) return;
+    tipFor.removeAttribute("aria-describedby");
+    tipFor = null;
+    tipMode = null;
+    tip.classList.remove("shown");
+  }
+
+  // Under the "!", or over it when the window has no room below; always inside the window, whatever the panel's scroll.
+  function placeTip() {
+    var margin = 8, gap = 8;
+    var at = tipFor.getBoundingClientRect();
+    tip.style.left = "0px";
+    tip.style.top = "0px";
+    var width = tip.offsetWidth, height = tip.offsetHeight;
+    var left = Math.min(Math.max(margin, at.left + at.width / 2 - width / 2), window.innerWidth - width - margin);
+    var top = at.bottom + gap;
+    if (top + height > window.innerHeight - margin) top = Math.max(margin, at.top - gap - height);
+    tip.style.left = Math.max(margin, left) + "px";
+    tip.style.top = top + "px";
+  }
+
+  // A tap anywhere but on the "!" whose bubble is open closes it (and goes on to do what it does).
+  function onPressAnywhere(event) {
+    if (tipFor && tipFor !== event.target) hideTip();
   }
 
   function cheatGrid(items) {
@@ -199,12 +287,12 @@
     children.forEach(function (child) { parent.appendChild(child); });
   }
 
-  // A tick-box row that shows the game's own state (state[key]) and asks for the other.
+  // A tick-box row that shows the game's own state (state[key]) and asks for the other; its "!" is outside the label, so
+  // it never ticks the box.
   function checkRow(title, line, key, cmd) {
     var row = element("label", "toggle-row");
     var text = element("span");
     text.appendChild(element("strong", "", title));
-    text.appendChild(element("span", "", line));
     var box = element("input");
     box.type = "checkbox";
     box.disabled = true;
@@ -216,7 +304,7 @@
     checks[key] = box;
     row.appendChild(text);
     row.appendChild(box);
-    return row;
+    return card(row, title, line);
   }
 
   // An in-page question for what cannot be undone (no alert or confirm): the first button only asks; Reset sends.
@@ -226,7 +314,6 @@
     ask.type = "button";
     ask.disabled = true;
     ask.appendChild(element("strong", "", title));
-    ask.appendChild(element("span", "", line));
     controls.push(ask);
     var box = element("div", "studio-confirm");
     box.appendChild(element("p", "", question));
@@ -243,7 +330,7 @@
     ask.addEventListener("click", function () { box.classList.add("shown"); });
     cancel.addEventListener("click", function () { box.classList.remove("shown"); });
     yes.addEventListener("click", function () { box.classList.remove("shown"); send(cmd, undefined, ask); });
-    holder.appendChild(ask);
+    holder.appendChild(card(ask, title, line));
     holder.appendChild(box);
     return holder;
   }
@@ -276,6 +363,7 @@
   }
 
   function setDockOpen(dockElement, isOpen) {
+    if (!isOpen && tipFor && dockElement.contains(tipFor)) hideTip();
     dockElement.classList.toggle("open", isOpen);
     write(dockElement.dataset.key, isOpen ? "open" : "closed");
   }
@@ -442,6 +530,15 @@
   function onKey(event) {
     if (event.type === "keyup") return;
 
+    // Escape closes an open bubble, and only that; with none open it is the game's Back. Its auto-repeat while held is
+    // swallowed too, so holding it to close a bubble never goes on to press Back.
+    if (event.key === "Escape" && (tipFor || event.repeat)) {
+      if (event.type === "keydown") hideTip();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+
     if (isTextField(event.target)) {
       event.stopImmediatePropagation();
       return;
@@ -452,8 +549,14 @@
       return;
     }
 
-    // A button, tick box or link of the page in focus (the lock page's PLAY, Remember on this device) takes its Enter and
-    // Space as usual.
+    // A button, tick box or link of the page in focus (the lock page's PLAY, Remember on this device, a "!") takes its
+    // Enter, Space and Tab as usual, and the game never hears them: Enter on Go is not also the game's Enter, and the game
+    // (which cancels Tab) cannot stop Tab moving on.
+    if (isPageControl(event.target) && PAGE_KEYS[event.key]) {
+      event.stopImmediatePropagation();
+      return;
+    }
+
     if ((GAME_KEYS[event.code] || GAME_KEYS[event.key]) && !isPageControl(event.target)) event.preventDefault();
   }
 
@@ -502,6 +605,15 @@
       // release it hears on the whole window, so that one passes, and a press begun in the game always ends.
       board.addEventListener("click", giveKeysBack);
       document.body.appendChild(board);
+
+      // The "!" bubble: one for the board, over everything, taking no taps.
+      tip = element("div", "studio-tip");
+      tip.id = "studio-tip";
+      tip.setAttribute("role", "tooltip");
+      document.body.appendChild(tip);
+      window.addEventListener("pointerdown", onPressAnywhere, true);
+      window.addEventListener("scroll", hideTip, true);
+      window.addEventListener("resize", hideTip);
 
       var toastBox = element("div");
       toastBox.id = "studio-toast";
