@@ -1,19 +1,20 @@
-/* Wordify's web test page: the game column, and on a wide screen the studio (a phone frame and two panels). studio.js sizes it. */
-html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #202020; }
+/* Wordify's web test page: the game column, the phone frame on a wide screen, and the cheat board in the cheat page's own
+   look (_CheatSystem/server.js: light background, white cards, teal buttons). studio.js sizes it and builds the board. */
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #e5e5e5; }
 body { touch-action: none; -webkit-user-select: none; user-select: none; }
 
 #frame { position: absolute; inset: 0; }
 #stage { position: absolute; top: 0; left: 50%; transform: translateX(-50%); overflow: hidden; background: #e5e5e5; }
 #unity-canvas { display: block; width: 100%; height: 100%; outline: none; background: #e5e5e5; }
-#warning { position: absolute; top: 0; left: 0; right: 0; z-index: 30; font: 14px sans-serif; color: #fff; }
+#warning { position: absolute; top: 0; left: 0; right: 0; z-index: 40; font: 14px sans-serif; color: #fff; }
 
-/* ---- The studio: wide screens only ---------------------------------------------------------------------------------- */
-body.studio { background: radial-gradient(ellipse at 50% 45%, #1d1f25 0%, #0d0e11 62%, #08090b 100%); }
+/* ---- Beside the game: a wide screen -------------------------------------------------------------------------------- */
+body.studio { background: #f4f6f8; }
 body.studio #frame {
   inset: auto; left: 50%; transform: translateX(-50%);
   border-radius: var(--frame-radius);
   background: linear-gradient(128deg, #d1d4da, #70747d 13%, #292c33 38%, #646872 67%, #b2b5bd 89%, #53565f);
-  box-shadow: inset 0 0 0 1px rgba(225, 226, 235, 0.3), 0 0 0 1px #333640, 0 22px 48px rgba(0, 0, 0, 0.47), 0 6px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(225, 226, 235, 0.3), 0 0 0 1px #333640, 0 18px 40px rgba(23, 32, 42, 0.28), 0 4px 10px rgba(23, 32, 42, 0.2);
 }
 body.studio #stage {
   top: var(--bezel); left: var(--bezel); transform: none;
@@ -21,69 +22,75 @@ body.studio #stage {
   box-shadow: 0 0 0 3px #000;
 }
 
-.studio-dock { display: none; position: fixed; top: 24px; width: 300px; z-index: 20;
-  font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #f2f2f2; -webkit-user-select: none; user-select: none; }
-body.studio .studio-dock { display: block; }
-.studio-dock.left { left: 24px; }
-.studio-dock.right { right: 24px; }
-.studio-dock.right .studio-toggle { margin-left: auto; }
+/* ---- The board ------------------------------------------------------------------------------------------------------ */
+.studio-board { display: none; color: #17202a; font: 14px/1.4 Arial, Helvetica, sans-serif; -webkit-user-select: none; user-select: none;
+  touch-action: pan-y; }
+.studio-board * { box-sizing: border-box; }
+.studio-board h2, .studio-board p { margin: 0; }
+.studio-board h2 { font-size: 18px; font-weight: 700; color: #17202a; }
+.studio-board button { border: 1px solid #c7d0d9; border-radius: 6px; background: #fff; color: #17202a; cursor: pointer;
+  display: inline-flex; font: inherit; justify-content: center; padding: 10px 14px; }
+.studio-board button:disabled { cursor: default; opacity: .5; }
+.studio-board .primary { background: #006d77; border-color: #006d77; color: #fff; }
+.studio-board .danger { background: #b42318; border-color: #b42318; color: #fff; }
+.studio-board .busy { opacity: .7; }
+.studio-board .muted { color: #64717f; font-size: 13px; }
+.studio-board .answer { min-height: 18px; font-weight: 700; color: #006d77; }
+.studio-board .answer.refused { color: #b42318; }
 
-.studio-toggle { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 10px;
-  background: #262626; border: 1px solid #303030; color: #f2f2f2; font: 600 13px system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
-.studio-toggle:hover { background: #2e2e2e; }
-.studio-toggle .chevron { color: #8a8a8a; transition: transform 0.15s; }
+body.studio .studio-board { display: block; }
+.studio-dock { position: fixed; top: 16px; width: var(--dock-width, 320px); z-index: 20; display: flex; flex-direction: column;
+  max-height: calc(100vh - 32px); }
+.studio-dock.left { left: 20px; }
+.studio-dock.right { right: 20px; }
+
+.studio-board .studio-toggle { align-self: flex-start; display: flex; gap: 8px; align-items: center; font-weight: 700;
+  background: #fff; border-color: #d9e1e8; box-shadow: 0 1px 2px rgba(23, 32, 42, .06); }
+.studio-dock.right .studio-toggle { align-self: flex-end; }
+.studio-toggle .chevron { color: #64717f; transition: transform 0.15s; }
 .studio-dock.open .studio-toggle .chevron { transform: rotate(90deg); }
 
-.studio-panel { display: none; margin-top: 10px; padding: 13px; border-radius: 13px; background: #101114; border: 1px solid #303030;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2); max-height: calc(100vh - 110px); overflow-y: auto; box-sizing: border-box; }
-.studio-dock.open .studio-panel { display: block; }
-.studio-panel::-webkit-scrollbar { width: 6px; }
-.studio-panel::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+.studio-board .panel { display: none; margin-top: 8px; background: #fff; border: 1px solid #d9e1e8; border-radius: 8px; padding: 16px;
+  overflow-y: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
+.studio-dock.open .panel { display: grid; gap: 14px; align-content: start; }
+.studio-board .panel::-webkit-scrollbar { width: 8px; }
+.studio-board .panel::-webkit-scrollbar-thumb { background: #c7d0d9; border-radius: 4px; }
 
-.studio-section { margin: 0 0 12px; }
-.studio-section:last-child { margin-bottom: 0; }
-.studio-legend { margin: 0 0 6px; font-weight: 600; font-size: 13px; color: #f2f2f2; }
-.studio-note { margin: -2px 0 6px; font-size: 11.5px; color: #8d8d93; }
-.studio-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-.studio-grid.three { grid-template-columns: repeat(3, 1fr); }
-.studio-grid.one { grid-template-columns: 1fr; }
-.studio-row { display: flex; gap: 6px; align-items: center; }
+.studio-board .status { display: flex; flex-wrap: wrap; gap: 6px 14px; color: #64717f; font-size: 13px; }
+.studio-board .status b { color: #17202a; }
+.studio-board .cheat-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.studio-board .cheat-button { align-items: flex-start; display: grid; gap: 4px; justify-content: stretch; min-height: 68px; text-align: left;
+  padding: 10px 12px; }
+.studio-board .cheat-button strong { font-size: 15px; }
+.studio-board .cheat-button span { color: #d7f3f0; font-size: 12px; }
+.studio-board .danger.cheat-button span { color: #fde2df; }
+.studio-board .toggle-row { align-items: center; border: 1px solid #d9e1e8; border-radius: 8px; display: flex; gap: 12px;
+  justify-content: space-between; padding: 14px; cursor: pointer; }
+.studio-board .toggle-row strong { display: block; font-size: 16px; color: #17202a; }
+.studio-board .toggle-row span span { color: #64717f; display: block; font-size: 13px; margin-top: 4px; font-weight: 400; }
+.studio-board .toggle-row input { flex: 0 0 28px; height: 28px; width: 28px; margin: 0; accent-color: #006d77; }
+.studio-board .level-control { align-items: end; display: grid; gap: 10px; grid-template-columns: 1fr auto; }
+.studio-board .field { display: grid; gap: 6px; color: #64717f; font-size: 13px; font-weight: 700; }
+.studio-board input[type="number"] { border: 1px solid #c7d0d9; border-radius: 6px; color: #17202a; font: inherit; padding: 10px 12px;
+  width: 100%; -webkit-user-select: text; user-select: text; }
+.studio-board .studio-ask { display: grid; gap: 8px; }
+.studio-board .studio-confirm { display: none; padding: 12px; border: 1px solid #f0b8b2; border-radius: 8px; background: #fff5f4; }
+.studio-board .studio-confirm.shown { display: grid; gap: 10px; }
+.studio-board .confirm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.studio-board .board-close { display: none; }
 
-.studio-panel button, .studio-panel select, .studio-panel input {
-  min-height: 36px; padding: 4px 8px; border-radius: 8px; box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.18); color: #f2f2f2;
-  font: 12px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif; }
-.studio-panel button { cursor: pointer; text-align: center; }
-.studio-panel button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.11); }
-.studio-panel button:active:not(:disabled) { transform: translateY(1px); }
-.studio-panel button:disabled, .studio-panel select:disabled, .studio-panel input:disabled { opacity: 0.38; cursor: default; }
-.studio-panel button.busy { border-color: #f3d34a; color: #f3d34a; }
-.studio-panel button.preset { border-color: rgba(84, 166, 118, 0.6); text-align: left; padding: 8px 10px; }
-.studio-panel button.danger { border-color: rgba(210, 75, 75, 0.6); }
-.studio-panel input { -webkit-user-select: text; user-select: text; width: 74px; text-align: center; }
-.studio-panel select { flex: 1; }
-.studio-panel input:focus, .studio-panel select:focus { outline: none; border-color: #54a676; }
+/* ---- Over the game: a phone or a narrow window, after three taps on the game's top-left corner ----------------------- */
+body.board-open .studio-board { display: block; position: fixed; inset: 0; z-index: 30; overflow-y: auto; background: #f4f6f8;
+  padding: 12px 12px 40px; -webkit-overflow-scrolling: touch; }
+body.board-open .studio-board .board-close { display: flex; position: sticky; top: 0; z-index: 2; width: 100%; margin-bottom: 12px;
+  font-weight: 700; background: #17202a; border-color: #17202a; color: #fff; padding: 14px; }
+body.board-open .studio-dock { position: static; width: auto; max-height: none; margin-bottom: 12px; }
+body.board-open .studio-dock .studio-toggle { display: none; }
+body.board-open .studio-dock .panel { display: grid; gap: 14px; margin-top: 0; overflow: visible; }
 
-.studio-switch { display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding: 0 10px; border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer; }
-.studio-switch.disabled { opacity: 0.38; cursor: default; }
-.studio-switch .knob { position: relative; width: 30px; height: 17px; border-radius: 9px; background: #444; transition: background 0.15s; }
-.studio-switch .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
-  background: #ddd; transition: left 0.15s; }
-.studio-switch.on .knob { background: #54a676; }
-.studio-switch.on .knob::after { left: 15px; background: #fff; }
-
-.studio-state { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); color: #b9b9bf; font-size: 12px; }
-.studio-state b { color: #f2f2f2; font-weight: 600; }
-
-.studio-ask > button { width: 100%; }
-.studio-confirm { display: none; margin-top: 6px; padding: 10px; border-radius: 8px; background: rgba(210, 75, 75, 0.12); border: 1px solid rgba(210, 75, 75, 0.45); }
-.studio-confirm.shown { display: block; }
-.studio-confirm p { margin: 0 0 8px; font-size: 12px; color: #f2d7d7; }
-
-#studio-toast { position: fixed; left: 50%; bottom: 36px; transform: translate(-50%, 12px); z-index: 40; max-width: min(80vw, 520px);
-  padding: 10px 16px; border-radius: 10px; background: rgba(12, 12, 14, 0.92); border: 1px solid #3a3a3a; color: #f3d34a;
-  font: 600 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; opacity: 0; pointer-events: none;
-  transition: opacity 0.18s, transform 0.18s; }
+/* ---- What the game said ---------------------------------------------------------------------------------------------- */
+#studio-toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px); z-index: 50; max-width: min(90vw, 460px);
+  padding: 10px 16px; border-radius: 8px; background: #17202a; color: #fff; font: 700 14px/1.35 Arial, Helvetica, sans-serif;
+  text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s; box-shadow: 0 8px 24px rgba(23, 32, 42, 0.25); }
 #studio-toast.shown { opacity: 1; transform: translate(-50%, 0); }
-#studio-toast.refused { color: #ffb36b; border-color: rgba(255, 140, 60, 0.55); }
+#studio-toast.refused { background: #b42318; }

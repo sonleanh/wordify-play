@@ -1,6 +1,9 @@
-// Wordify's web test page: sizes the game, and on a wide screen shows the studio, a phone frame with a Controls panel
-// (left) and a Lab panel (right) whose buttons run the game's cheat actions. The game answers each one (WebStudio.cs,
-// WebStudio.jslib) with what it did or why it did nothing, shown in a toast. Phones get only the game, filling the screen.
+// Wordify's web test page: sizes the game and holds the cheat board, in the cheat page's own look
+// (_CheatSystem/server.js). On a wide screen the game stands in a phone frame with the board beside it: the cheat page's
+// groups on the left, the rest on the right. On a phone, or any narrow or touch screen, the game fills the screen and three
+// taps on its top-left corner open the same board over it. Each button runs one of the game's cheat actions (WebStudio.cs,
+// WebStudio.jslib); the game answers with what it did or why it did nothing. The page also keeps the computer's keyboard
+// for the game: no browser shortcut types a letter, and no game key scrolls, goes back or opens the browser's find.
 // Used by the template's index.html and by the password page (pack.mjs); both call WordifyStudio.setup, then attach.
 (function () {
   "use strict";
@@ -9,21 +12,30 @@
   var isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
   var STORE = "wordify-studio-";
   var REPLY_SECONDS = 20;
+  var DOCK_MIN = 250, DOCK_MAX = 360, GAP = 20;
 
-  // The tutorials the cheat server can replay (its boosterType names).
-  var TUTORIALS = [
-    ["RevealOneLetter", "Magic Wand"],
-    ["UndoOneRound", "Hourglass"],
-    ["WordSuggest", "Hint"],
-    ["ForceEnter", "Magic Tile"],
-  ];
+  // Keys the game uses that the browser would also act on: scroll, go back, open its quick find.
+  var GAME_KEYS = { Backspace: 1, Space: 1, Enter: 1, NumpadEnter: 1, Quote: 1, Slash: 1, ArrowUp: 1, ArrowDown: 1,
+                    ArrowLeft: 1, ArrowRight: 1, PageUp: 1, PageDown: 1, Home: 1, End: 1 };
 
-  var frame, stage, instance, state = { ready: false }, wasReady = false, nextId = 0, pending = {}, controls = [], toastTimer = 0;
-  var switches = {};
+  var frame, stage, board, instance, state = { ready: false }, wasReady = false, nextId = 0, pending = {}, toastTimer = 0;
+  var controls = [], checks = {}, statusLines = [], answerLines = [];
+
+  // ---- The layout -----------------------------------------------------------------------------------------------------
+
+  // Beside the game: the frame's width when the screen is as tall as the window allows.
+  function studioSizes(width, height) {
+    var margin = Math.max(12, Math.round(height * 0.024));
+    var bezel = Math.max(6, Math.round(height * 0.0105));
+    var screenHeight = height - 2 * margin - 2 * bezel;
+    var screenWidth = Math.floor(screenHeight * MASTER);
+    var dock = Math.min(DOCK_MAX, Math.floor((width - screenWidth - 2 * bezel) / 2) - 2 * GAP);
+    return { margin: margin, bezel: bezel, screenWidth: screenWidth, screenHeight: screenHeight, dock: dock };
+  }
 
   function isStudio() {
     var width = window.innerWidth;
-    return width >= 760 && !(isTouch && width < 1000);
+    return !(isTouch && width < 1000) && studioSizes(width, window.innerHeight).dock >= DOCK_MIN;
   }
 
   function fit() {
@@ -31,20 +43,19 @@
     var studio = isStudio();
     document.body.classList.toggle("studio", studio);
     if (studio) {
-      var margin = Math.max(12, Math.round(height * 0.024));
-      var bezel = Math.max(6, Math.round(height * 0.0105));
-      var screenHeight = height - 2 * margin - 2 * bezel;
-      var screenWidth = Math.floor(screenHeight * MASTER);
-      var screenRadius = Math.round(Math.min(40, screenWidth * 0.085));
-      frame.style.top = margin + "px";
-      frame.style.width = screenWidth + 2 * bezel + "px";
-      frame.style.height = screenHeight + 2 * bezel + "px";
-      frame.style.setProperty("--bezel", bezel + "px");
+      var size = studioSizes(width, height);
+      var screenRadius = Math.round(Math.min(40, size.screenWidth * 0.085));
+      frame.style.top = size.margin + "px";
+      frame.style.width = size.screenWidth + 2 * size.bezel + "px";
+      frame.style.height = size.screenHeight + 2 * size.bezel + "px";
+      frame.style.setProperty("--bezel", size.bezel + "px");
       frame.style.setProperty("--screen-radius", screenRadius + "px");
-      frame.style.setProperty("--frame-radius", screenRadius + bezel + "px");
-      stage.style.width = screenWidth + "px";
-      stage.style.height = screenHeight + "px";
-      stage.style.setProperty("--stage-width", screenWidth + "px");
+      frame.style.setProperty("--frame-radius", screenRadius + size.bezel + "px");
+      stage.style.width = size.screenWidth + "px";
+      stage.style.height = size.screenHeight + "px";
+      stage.style.setProperty("--stage-width", size.screenWidth + "px");
+      document.body.style.setProperty("--dock-width", size.dock + "px");
+      setOverlay(false);
     } else {
       frame.removeAttribute("style");
       // The widest the game may be for its height: a phone's own shape up to 3:4 (touch screens), else the master 1080 x 2340.
@@ -55,11 +66,27 @@
     }
   }
 
+  // The board over the game (a phone, a narrow window): opened by the game's three taps, closed by Close.
+  function setOverlay(isOpen) {
+    document.body.classList.toggle("board-open", isOpen && !document.body.classList.contains("studio"));
+  }
+
+  // The game's three taps on its top-left corner. Beside the game the board is already there: both sides open.
+  function openBoard() {
+    if (document.body.classList.contains("studio")) {
+      Array.prototype.forEach.call(board.querySelectorAll(".studio-dock"), function (dock) { setDockOpen(dock, true); });
+      return;
+    }
+
+    setOverlay(true);
+    board.scrollTop = 0;
+  }
+
   // ---- Talking to the game ------------------------------------------------------------------------------------------
 
   function send(cmd, value, button) {
     if (!instance || !state.ready) {
-      toast("The game is still loading", true);
+      answer(wasReady ? "A screen is opening: try again in a moment" : "The game is still loading", true);
       return;
     }
 
@@ -80,7 +107,7 @@
     delete pending[id];
     clearTimeout(waiting.timer);
     if (waiting.button) waiting.button.classList.remove("busy");
-    toast(text, isRefused);
+    answer(text, isRefused);
   }
 
   function receive(text) {
@@ -91,10 +118,17 @@
     } else if (message.type === "state") {
       state = message;
       showState();
+    } else if (message.type === "open_board") {
+      openBoard();
     }
   }
 
-  function toast(text, isRefused) {
+  // What the game said: under the status line, and in a toast over the game.
+  function answer(text, isRefused) {
+    answerLines.forEach(function (line) {
+      line.textContent = (isRefused ? "Not done: " : "") + text;
+      line.classList.toggle("refused", !!isRefused);
+    });
     var box = document.getElementById("studio-toast");
     if (!box) return;
     box.textContent = text;
@@ -105,30 +139,32 @@
   }
 
   function showState() {
-    var line = document.getElementById("studio-state");
-    if (line) {
+    statusLines.forEach(function (line) {
+      var parts = [];
       if (state.ready) {
-        line.replaceChildren(element("b", "", String(state.screen)), document.createTextNode(
-          " · level " + state.level + " · " + Number(state.coins).toLocaleString("en-US")
-          + " coins · " + state.lives + (state.lives === 1 ? " life" : " lives")));
+        parts.push(["Status", "live"], ["Screen", state.screen], ["Level", String(state.level)],
+          ["Coins", Number(state.coins).toLocaleString("en-US")], ["Lives", String(state.lives)]);
       } else {
-        line.textContent = wasReady ? "A screen is opening…" : "Waiting for the game…";
+        parts.push(["Status", wasReady ? "a screen is opening" : instance ? "loading" : "waiting for the game"]);
       }
-    }
+
+      line.replaceChildren.apply(line, parts.map(function (part) {
+        var item = element("span", "", part[0] + ": ");
+        item.appendChild(element("b", "", part[1]));
+        return item;
+      }));
+    });
 
     wasReady = wasReady || state.ready;
-
     controls.forEach(function (control) { control.disabled = !state.ready; });
-    Object.keys(switches).forEach(function (key) {
-      var item = switches[key];
-      item.classList.toggle("disabled", !state.ready);
-      // Between screens the game says only that it is busy: the switch keeps what it last said.
-      if (state.ready) item.classList.toggle("on", !!state[key]);
+    Object.keys(checks).forEach(function (key) {
+      checks[key].disabled = !state.ready;
+      // Between screens the game says only that it is busy: the box keeps what it last said.
+      if (state.ready) checks[key].checked = !!state[key];
     });
   }
 
-
-  // ---- The panels ---------------------------------------------------------------------------------------------------
+  // ---- The board's parts, as the cheat page draws them --------------------------------------------------------------
 
   function element(tag, className, text) {
     var made = document.createElement(tag);
@@ -137,10 +173,13 @@
     return made;
   }
 
-  function button(label, cmd, value, className) {
-    var made = element("button", className || "", label);
+  // A teal button: a bold title, a small line under it.
+  function cheat(title, line, cmd, value, className) {
+    var made = element("button", "primary cheat-button" + (className ? " " + className : ""));
     made.type = "button";
     made.disabled = true;
+    made.appendChild(element("strong", "", title));
+    if (line) made.appendChild(element("span", "", line));
     made.addEventListener("click", function () {
       send(cmd, typeof value === "function" ? value() : value, made);
     });
@@ -148,83 +187,97 @@
     return made;
   }
 
-  function grid(columns, items) {
-    var made = element("div", "studio-grid" + (columns === 3 ? " three" : columns === 1 ? " one" : ""));
+  function cheatGrid(items) {
+    var made = element("div", "cheat-grid");
     items.forEach(function (item) { made.appendChild(item); });
     return made;
   }
 
-  function section(title, note, children) {
-    var made = element("div", "studio-section");
-    made.appendChild(element("div", "studio-legend", title));
-    if (note) made.appendChild(element("div", "studio-note", note));
-    children.forEach(function (child) { made.appendChild(child); });
-    return made;
+  function group(parent, title, note, children) {
+    parent.appendChild(element("h2", "", title));
+    if (note) parent.appendChild(element("p", "muted", note));
+    children.forEach(function (child) { parent.appendChild(child); });
   }
 
-  // A switch shows the game's own state (state[key]) and asks for the other.
-  function toggle(label, key, cmd) {
-    var made = element("div", "studio-switch disabled");
-    made.appendChild(element("span", "", label));
-    made.appendChild(element("span", "knob"));
-    made.addEventListener("click", function () {
-      if (!state.ready) return;
-      send(cmd, !state[key], null);
+  // A tick-box row that shows the game's own state (state[key]) and asks for the other.
+  function checkRow(title, line, key, cmd) {
+    var row = element("label", "toggle-row");
+    var text = element("span");
+    text.appendChild(element("strong", "", title));
+    text.appendChild(element("span", "", line));
+    var box = element("input");
+    box.type = "checkbox";
+    box.disabled = true;
+    box.addEventListener("change", function () {
+      var wanted = box.checked;
+      box.checked = !wanted;  // until the game says so
+      send(cmd, wanted, null);
     });
-    switches[key] = made;
-    return made;
+    checks[key] = box;
+    row.appendChild(text);
+    row.appendChild(box);
+    return row;
   }
 
-  // Keys typed in the page's own fields stay there: the game listens to the whole page.
-  function keepKeys(field) {
-    ["keydown", "keypress", "keyup"].forEach(function (type) {
-      field.addEventListener(type, function (event) { event.stopPropagation(); });
-    });
-  }
-
-  // An in-page question for what cannot be undone (the page may not use alert or confirm).
-  function confirmed(label, question, cmd, className) {
+  // An in-page question for what cannot be undone (no alert or confirm): the first button only asks; Reset sends.
+  function confirmed(title, line, question, cmd, className) {
     var holder = element("div", "studio-ask");
-    // The first button only asks; Reset sends.
-    var ask = element("button", className || "", label);
+    var ask = element("button", (className || "primary") + " cheat-button");
     ask.type = "button";
     ask.disabled = true;
+    ask.appendChild(element("strong", "", title));
+    ask.appendChild(element("span", "", line));
     controls.push(ask);
     var box = element("div", "studio-confirm");
     box.appendChild(element("p", "", question));
     var cancel = element("button", "", "Cancel");
     cancel.type = "button";
-    var yes = button("Reset", cmd, undefined, "danger");
-    box.appendChild(grid(2, [cancel, yes]));
+    var yes = element("button", "danger", "Reset");
+    yes.type = "button";
+    yes.disabled = true;
+    controls.push(yes);
+    var row = element("div", "confirm-row");
+    row.appendChild(cancel);
+    row.appendChild(yes);
+    box.appendChild(row);
     ask.addEventListener("click", function () { box.classList.add("shown"); });
     cancel.addEventListener("click", function () { box.classList.remove("shown"); });
-    yes.addEventListener("click", function () { box.classList.remove("shown"); });
+    yes.addEventListener("click", function () { box.classList.remove("shown"); send(cmd, undefined, ask); });
     holder.appendChild(ask);
     holder.appendChild(box);
     return holder;
   }
 
+  function status(parent) {
+    var line = element("div", "status");
+    var said = element("p", "muted answer");
+    statusLines.push(line);
+    answerLines.push(said);
+    parent.appendChild(line);
+    parent.appendChild(said);
+  }
+
+  // One side of the board: a title bar that folds it (remembered), and its panel, which scrolls on a short screen.
   function dock(side, title, build) {
-    var key = STORE + side;
     var made = element("aside", "studio-dock " + side);
+    made.dataset.key = STORE + side;
     var head = element("button", "studio-toggle");
     head.type = "button";
     head.appendChild(element("span", "", title));
     head.appendChild(element("span", "chevron", "›"));
-
-    var panel = element("div", "studio-panel");
+    var panel = element("div", "panel detail");
     build(panel);
     made.appendChild(head);
     made.appendChild(panel);
+    var remembered = read(made.dataset.key);
+    made.classList.toggle("open", remembered ? remembered === "open" : true);
+    head.addEventListener("click", function () { setDockOpen(made, !made.classList.contains("open")); });
+    return made;
+  }
 
-    var remembered = read(key);
-    made.classList.toggle("open", remembered ? remembered === "open" : window.innerWidth >= 1100);
-    head.addEventListener("click", function () {
-      var isOpen = !made.classList.contains("open");
-      made.classList.toggle("open", isOpen);
-      write(key, isOpen ? "open" : "closed");
-    });
-    document.body.appendChild(made);
+  function setDockOpen(dockElement, isOpen) {
+    dockElement.classList.toggle("open", isOpen);
+    write(dockElement.dataset.key, isOpen ? "open" : "closed");
   }
 
   function read(key) {
@@ -235,88 +288,200 @@
     try { window.localStorage.setItem(key, value); } catch (e) { /* no storage: it just isn't remembered */ }
   }
 
-  function buildControls(panel) {
-    var stateLine = element("div", "studio-state");
-    stateLine.id = "studio-state";
-    panel.appendChild(stateLine);
+  // ---- The two sides ------------------------------------------------------------------------------------------------
 
-    panel.appendChild(section("Jump to", null, [
-      grid(3, [button("Home", "home"), button("Level 39", "level_39"), button("Level 66", "level_66")]),
-    ]));
+  // The cheat page's own groups, in its order and with its names.
+  function buildCheatPage(panel) {
+    status(panel);
+
+    group(panel, "Boosters", null, [cheatGrid([
+      cheat("+1 Reveal Letter", "Reveal one hidden letter", "booster", "RevealOneLetter"),
+      cheat("+1 Undo Round", "Add one undo booster", "booster", "UndoOneRound"),
+      cheat("+1 Word Suggest", "Add one word suggest booster", "booster", "WordSuggest"),
+      cheat("+1 Force Enter", "Add one force enter booster", "booster", "ForceEnter"),
+      cheat("+1 Eraser", "Pre-level booster (Level Start)", "booster", "RevealTwoGrayConsonants"),
+      cheat("+1 Magnifier", "Pre-level booster (Level Start)", "booster", "RevealOneGrayVowel"),
+      cheat("+1 Draft", "Pre-level booster (Level Start)", "booster", "ExtraRow"),
+    ])]);
+
+    group(panel, "Level Goal", null, [
+      checkRow("Show current level goal", "Draw the guessing word in the game top-right screen", "answer", "show_answer"),
+    ]);
 
     var level = element("input");
     level.type = "number";
     level.min = "1";
+    level.step = "1";
     level.max = "9999";
-    level.placeholder = "Level";
+    level.value = "1";
+    level.id = "levelInput";
     level.disabled = true;
-    keepKeys(level);
     controls.push(level);
-    var go = button("Go to level", "go_to_level", function () { return Math.max(1, parseInt(level.value, 10) || 1); });
-    go.style.flex = "1";
-    level.addEventListener("keydown", function (event) { if (event.key === "Enter") go.click(); });
-    var row = element("div", "studio-row");
-    row.appendChild(level);
-    row.appendChild(go);
-    panel.appendChild(section("Go to level", "Any level, up or down: a new player there.", [row]));
-
-    panel.appendChild(section("Switches", null, [
-      grid(1, [toggle("Show answer (in a level)", "answer", "show_answer"), toggle("Sound", "sound", "sound")]),
-    ]));
-
-    panel.appendChild(section("Give", null, [grid(2, [button("+5,000 coins", "coins"), button("Refill lives", "lives")])]));
-
-    var tutorial = element("select");
-    TUTORIALS.forEach(function (pair) {
-      var option = element("option", "", pair[1]);
-      option.value = pair[0];
-      tutorial.appendChild(option);
+    var go = element("button", "primary", "Go to level");
+    go.type = "submit";
+    go.disabled = true;
+    controls.push(go);
+    var field = element("label", "field");
+    field.appendChild(element("span", "", "Target level"));
+    field.appendChild(level);
+    // A form, so Enter in the field sends it too: the field's keys never reach a listener of its own (see onKey).
+    var control = element("form", "level-control");
+    control.noValidate = true;
+    control.addEventListener("submit", function (event) {
+      event.preventDefault();
+      send("go_to_level", Math.max(1, parseInt(level.value, 10) || 1), go);
     });
-    tutorial.disabled = true;
-    controls.push(tutorial);
-    var tutorialRow = element("div", "studio-row");
-    tutorialRow.appendChild(tutorial);
-    tutorialRow.appendChild(button("Replay", "tutorial", function () { return tutorial.value; }));
-    panel.appendChild(section("Booster tutorial", "In a level: its unlock level, the tutorial again.", [tutorialRow]));
+    control.appendChild(field);
+    control.appendChild(go);
+    group(panel, "Player Data", null, [
+      control,
+      confirmed("Reset all player data", "Clear saved profile data and restart from default values",
+        "Erase this browser's progress and start as a new player?", "reset", "danger"),
+    ]);
 
-    panel.appendChild(section("Save", null, [
-      confirmed("Reset save (new player)", "Erase this browser's progress and start as a new player?", "reset", "danger"),
-    ]));
+    group(panel, "Booster Tutorials", "In a level: its unlock level, the tutorial again.", [cheatGrid([
+      cheat("Magic Wand tutorial", "Go to its unlock level, replay", "tutorial", "RevealOneLetter"),
+      cheat("Hourglass tutorial", "Go to its unlock level, replay", "tutorial", "UndoOneRound"),
+      cheat("Hint tutorial", "Go to its unlock level, replay", "tutorial", "WordSuggest"),
+      cheat("Magic Tile tutorial", "Go to its unlock level, replay", "tutorial", "ForceEnter"),
+    ])]);
   }
 
-  function buildLab(panel) {
-    panel.appendChild(section("Events", "Home only. The puzzles from level 39, Night Owls from 66, Green Pages from 28.", [
-      grid(2, [
-        button("Dusty Attic now", "attic_now"),
-        button("Secret Door now", "door_now"),
-        button("Finish puzzle: next one", "puzzle_next"),
-        button("More dusters / tickets", "more"),
-        button("Night Owls now", "owls_now"),
-        button("Owls: next chapter", "owls_next"),
-        button("Owls: nod off", "owls_nod_off"),
-        element("span"),
-        button("Green Pages start", "green_start"),
-        button("Green Pages end", "green_end"),
-      ]),
-    ]));
+  function trackEvent(id, unit, lastStep) {
+    return cheatGrid([
+      cheat("Start event now", "A window from now, whatever the day; the other one ends first", "track_start", id),
+      cheat("End event now", "The window ends; Home shows the end toast", "track_end", id),
+      cheat("Step 4 (DOUBLE)", "Grants steps 1 to 4: the 15m DOUBLE timer starts", "track_step", { event: id, step: 4 }),
+      cheat("Step " + lastStep, "One step from the finale", "track_step", { event: id, step: lastStep }),
+      cheat("0 " + unit, "The count back to 0 (prizes kept)", "track_count", { event: id, count: 0 }),
+      cheat("Replay intro", "Home's callout again", "track_intro", id),
+      cheat("Replay prize moment", "The last win's prize moment again on Home; grants nothing", "track_prize", id),
+    ]);
+  }
 
-    panel.appendChild(section("Library Card", "Home only, from level 9.", [
-      grid(2, [
-        button("Next day", "card_next_day"),
-        button("2 wins", "card_two_wins"),
-        button("Fresh", "card_fresh"),
-        button("Later card", "card_later"),
-      ]),
-    ]));
+  // Everything else: the old panels' buttons and the cheat page's other groups.
+  function buildMore(panel) {
+    group(panel, "Presets", "One tap: Home, then a few actions in a row.", [cheatGrid([
+      confirmed("New player", "A new save: level 1, the age question again",
+        "Erase this browser's progress and start as a new player?", "preset_new_player"),
+      cheat("Level 39, Dusty Attic open", "The puzzles' level, the attic open", "preset_attic_39"),
+      cheat("Level 66, Night Owls on chapter 6", "One win from the finale", "preset_owls_66"),
+      cheat("Library Card, later card", "From level 9: the card after this one", "preset_card_later"),
+    ])]);
 
-    panel.appendChild(section("Presets", "One tap: Home, then a few actions in a row.", [
-      grid(1, [
-        confirmed("New player", "Erase this browser's progress and start as a new player?", "preset_new_player", "preset"),
-        button("Level 39, Dusty Attic open", "preset_attic_39", undefined, "preset"),
-        button("Level 66, Night Owls on chapter 6", "preset_owls_66", undefined, "preset"),
-        button("Library Card, later card", "preset_card_later", undefined, "preset"),
-      ]),
-    ]));
+    group(panel, "Coins", null, [cheatGrid([
+      cheat("+5,000 Coins", "Add 5,000 to the balance", "coins"),
+      cheat("0 Coins", "Empty the balance (never below 0)", "coins_zero"),
+    ])]);
+
+    group(panel, "Lives", null, [cheatGrid([
+      cheat("0 Lives", "Play and TRY A NEW WORD open the out-of-lives popup", "lives_set", 0),
+      cheat("1 Life", "The next lost word uses the last life", "lives_set", 1),
+      cheat("Full Lives", "5 lives, no timer", "lives_set", 5),
+      cheat("Skip Life Timer", "The next life comes now", "lives_skip"),
+      cheat("Unlimited 2 min", "Lost words cost nothing for 2 minutes", "lives_unlimited", 2),
+      cheat("Unlimited 1 h", "Lost words cost nothing for an hour", "lives_unlimited", 60),
+      cheat("Unlimited Off", "End the unlimited-lives window", "lives_unlimited", 0),
+    ])]);
+
+    group(panel, "Win Streak", null, [cheatGrid([
+      cheat("Streak 0", "No free boosters on the next word", "streak", 0),
+      cheat("Streak 1", "Tier 1: free Eraser", "streak", 1),
+      cheat("Streak 2", "Tier 2: + Magnifier", "streak", 2),
+      cheat("Streak 3", "Tier 3: + Draft", "streak", 3),
+    ])]);
+
+    group(panel, "Unlimited boosters", null, [cheatGrid([
+      cheat("Unlimited boosters 10 min", "Eraser, Magnifier and Draft armed free on Level Start", "unlimited_boosters", 10),
+      cheat("Unlimited boosters Off", "Back to the owned counts", "unlimited_boosters", 0),
+    ])]);
+
+    group(panel, "Library Card", "Home only, from level 9.", [cheatGrid([
+      cheat("Next day", "The card's own next day", "card_next_day"),
+      cheat("2 wins", "Today's two wins done", "card_two_wins"),
+      cheat("Fresh", "A new player's card, today", "card_fresh"),
+      cheat("Later card", "The card after this one, fresh", "card_later"),
+    ])]);
+
+    group(panel, "Weekday puzzles", "Home only, from level 39.", [cheatGrid([
+      cheat("Dusty Attic now", "Its window from now", "attic_now"),
+      cheat("Secret Door now", "Its window from now", "door_now"),
+      cheat("Finish puzzle: next one", "This one done, the next one opens", "puzzle_next"),
+      cheat("More dusters / tickets", "30 to spend in the open one", "more"),
+    ])]);
+
+    group(panel, "Night Owls", "Home only, from level 66.", [cheatGrid([
+      cheat("Night Owls now", "Its window from now", "owls_now"),
+      cheat("Owls: next chapter", "One more chapter read", "owls_next"),
+      cheat("Owls: nod off", "The run ends, as a loss ends it", "owls_nod_off"),
+    ])]);
+
+    group(panel, "Green Pages", "Home only, from level 28.", [trackEvent("green_pages", "greens", 24)]);
+    group(panel, "Sunny Shelf", "Home only, from level 28.", [trackEvent("sunny_shelf", "yellows", 19)]);
+
+    group(panel, "Quick levels", "Level 39 and 66 only go up; the others any way, a new player there.", [cheatGrid([
+      cheat("Level 39", "The weekday puzzles' level", "level_39"),
+      cheat("Level 66", "Night Owls' level", "level_66"),
+      cheat("Hard (45)", "Go to a HARD level", "go_to_level", 45),
+      cheat("Super Hard (69)", "Go to a SUPER HARD level", "go_to_level", 69),
+      cheat("Echo (21)", "Go to the first Echo level", "go_to_level", 21),
+      cheat("Colour Wall (81)", "Go to the first wall level", "go_to_level", 81),
+    ])]);
+
+    group(panel, "Home", null, [cheatGrid([cheat("Home", "Leave the level, as Leave level does", "home")])]);
+
+    group(panel, "Sound", null, [checkRow("Sound", "Music and sound effects", "sound", "sound")]);
+  }
+
+  // ---- The keyboard -------------------------------------------------------------------------------------------------
+
+  // Before the game hears a key (this listener comes first, so a key it stops goes no further): a field on the page (the
+  // board's level, the password page's password) keeps its keys, and its form's Enter; a browser shortcut (Cmd, Ctrl,
+  // Alt) is the browser's alone, so it never types a letter; a game key does nothing else in the browser. A key's release
+  // always reaches the game: a letter held as Ctrl goes down, or as a field takes focus, must not stay pressed there.
+  function onKey(event) {
+    if (event.type === "keyup") return;
+
+    if (isTextField(event.target)) {
+      event.stopImmediatePropagation();
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.altKey) {
+      if (event.key !== "Meta" && event.key !== "Control" && event.key !== "Alt") event.stopImmediatePropagation();
+      return;
+    }
+
+    // A button, tick box or link of the page in focus (the lock page's PLAY, Remember on this device) takes its Enter and
+    // Space as usual.
+    if ((GAME_KEYS[event.code] || GAME_KEYS[event.key]) && !isPageControl(event.target)) event.preventDefault();
+  }
+
+  function isTextField(target) {
+    return !!target && (target.isContentEditable || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
+      || target.tagName === "INPUT" && target.type !== "checkbox" && target.type !== "radio" && target.type !== "button"
+        && target.type !== "submit" && target.type !== "reset");
+  }
+
+  function isPageControl(target) {
+    return !!target && target !== document.body && target.tagName !== "CANVAS"
+      && (/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(target.tagName) || target.isContentEditable);
+  }
+
+  // After a tap on the board, its keys go back to the game: a focused button would take Space and Enter.
+  function giveKeysBack(event) {
+    if (isTextField(event.target)) return;
+    var focused = document.activeElement;
+    if (focused && focused !== document.body && board.contains(focused)) focused.blur();
+    var canvas = stage && stage.querySelector("canvas");
+    if (canvas) canvas.focus({ preventScroll: true });
+  }
+
+  // The page loses focus with a key held: the game lets it go (the key's release never comes).
+  function releaseKeys() {
+    if (instance) {
+      try { instance.SendMessage("WebStudio", "ReleaseKeys"); } catch (e) { /* not started yet */ }
+    }
   }
 
   window.wordifyStudio = { receive: receive };
@@ -326,12 +491,27 @@
     setup: function (frameElement, stageElement) {
       frame = frameElement;
       stage = stageElement;
-      dock("left", "Controls", buildControls);
-      dock("right", "Lab", buildLab);
+      board = element("div", "studio-board");
+      var close = element("button", "board-close", "Close");
+      close.type = "button";
+      close.addEventListener("click", function () { setOverlay(false); });
+      board.appendChild(close);
+      board.appendChild(dock("left", "Cheats", buildCheatPage));
+      board.appendChild(dock("right", "More cheats", buildMore));
+      // Taps on the board never press the game under it: the game hears a press, mouse or touch, only on its canvas. Its
+      // release it hears on the whole window, so that one passes, and a press begun in the game always ends.
+      board.addEventListener("click", giveKeysBack);
+      document.body.appendChild(board);
+
       var toastBox = element("div");
       toastBox.id = "studio-toast";
       toastBox.setAttribute("role", "status");
       document.body.appendChild(toastBox);
+
+      ["keydown", "keypress", "keyup"].forEach(function (type) { window.addEventListener(type, onKey, true); });
+      window.addEventListener("blur", releaseKeys);
+      document.addEventListener("visibilitychange", function () { if (document.hidden) releaseKeys(); });
+
       showState();
       window.addEventListener("resize", fit);
       fit();
@@ -340,6 +520,7 @@
     // The game has started: its answers can come.
     attach: function (unityInstance) {
       instance = unityInstance;
+      showState();
     },
   };
 })();
