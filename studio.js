@@ -149,6 +149,7 @@
       if (state.ready) {
         parts.push(["Status", "live"], ["Screen", state.screen], ["Level", String(state.level)],
           ["Coins", Number(state.coins).toLocaleString("en-US")], ["Lives", String(state.lives)]);
+        if (state.storeAge) parts.push(["Store age", state.storeAge]);
       } else {
         parts.push(["Status", wasReady ? "a screen is opening" : instance ? "loading" : "waiting for the game"]);
       }
@@ -455,6 +456,19 @@
       cheat("Level 39, Dusty Attic open", "The puzzles' level, the attic open", "preset_attic_39"),
       cheat("Level 66, Night Owls on chapter 6", "One win from the finale", "preset_owls_66"),
       cheat("Library Card, later card", "From level 9: the card after this one", "preset_card_later"),
+    ])]);
+
+    group(panel, "Store age", "Kept for the next launches and through New player.", [cheatGrid([
+      cheat("Real store", "No made-up answer: on the web nobody is asked", "store_age", "Real store"),
+      cheat("No law here", "The store shares nothing: the game as anywhere else", "store_age", "No law here"),
+      cheat("Not verified", "A law applies, but the store does not know the age", "store_age", "Not verified"),
+      cheat("Under 13", "Younger than 16: no analytics and, in the apps, no ads or forms", "store_age", "Under 13"),
+      cheat("13-15", "Younger than 16: no analytics and, in the apps, no ads or forms", "store_age", "13-15"),
+      cheat("16-17", "Over our line: nothing changes", "store_age", "16-17"),
+      cheat("18+", "Over our line: nothing changes", "store_age", "18+"),
+      cheat("Offline", "Try again, asked every 30 seconds", "store_age", "Offline"),
+      cheat("13-15, 8 s late", "Answers while the ads still wait", "store_age", "13-15, 8 seconds late"),
+      cheat("13-15, 25 s late", "Answers after the ads have started", "store_age", "13-15, 25 seconds late"),
     ])]);
 
     group(panel, "Coins", null, [cheatGrid([
