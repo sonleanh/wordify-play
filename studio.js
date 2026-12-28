@@ -56,7 +56,10 @@
   function fit() {
     var width = window.innerWidth, height = window.innerHeight;
     var studio = isStudio();
+    // A narrow computer window: the game alone, under the same Game / Screens tabs. A phone keeps its whole screen.
+    var tabbed = !studio && !isTouch && !!(screens && screens.page);
     document.body.classList.toggle("studio", studio);
+    document.body.classList.toggle("tabbed", tabbed);
     if (studio) {
       // With Screens, the Game / Screens tabs stand above the phone frame.
       var tabs = screens && screens.page ? TABS_HEIGHT : 0;
@@ -75,6 +78,10 @@
       setOverlay(false);
     } else {
       frame.removeAttribute("style");
+      if (tabbed) {
+        frame.style.top = TABS_HEIGHT + "px";
+        height -= TABS_HEIGHT;
+      }
       // The widest the game may be for its height: a phone's own shape up to 3:4 (touch screens), else the master 1080 x 2340.
       var columnWidth = Math.min(width, Math.floor(height * (isTouch ? 3 / 4 : MASTER)));
       stage.style.width = columnWidth + "px";
@@ -893,7 +900,7 @@
     screens.none.hidden = any;
   }
 
-  // The ways in: Game / Screens tabs beside the game, a Screens button on the board over the game (a phone), and one on
+  // The ways in: Game / Screens tabs above the game on a computer, a Screens button on the board over the game (a phone), and one on
   // the loading cover so a phone can look while the game is still loading.
   function buildEntries() {
     var tabs = element("div", "screens-tabs");
